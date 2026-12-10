@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Storm Lyric Video</title>
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,700;1,500;1,700&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#050507;--ink:#e9ecf2}
+  *{box-sizing:border-box;margin:0}
+  html,body{height:100%;background:#000;color:var(--ink);font-family:Lora,Georgia,serif;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center}
+  #stage{position:relative;height:min(100vh,calc(100vw*16/9));aspect-ratio:9/16;background:var(--bg);overflow:hidden;
+    container-type:size}
+  /* dim "monitor" glow at the top, like the filmed screen */
+  #screen{position:absolute;left:-2%;right:-2%;top:0;height:46%;
+    background:
+      repeating-linear-gradient(0deg,rgba(120,150,200,.05) 0 2px,transparent 2px 7px),
+      linear-gradient(180deg,#0d1422,#0a0f1a 70%,#05070c);
+    transform:perspective(600px) rotateX(2deg);transform-origin:top;opacity:.9}
+  #floor{position:absolute;left:0;right:0;top:46%;bottom:0;background:linear-gradient(#030304,#000)}
+  canvas{position:absolute;inset:0;width:100%;height:100%}
+  #flash{position:absolute;inset:0;background:#cfe3ff;opacity:0;pointer-events:none;mix-blend-mode:screen}
+  #words{position:absolute;inset:0;pointer-events:none}
+  .w{position:absolute;white-space:nowrap;opacity:0;font-style:italic;font-weight:500;
+     text-shadow:0 2px 10px rgba(0,0,0,.7);transition:opacity .35s,transform .45s cubic-bezier(.2,.9,.3,1.3),filter .5s}
+  .w.in{opacity:1}
+  .w.out{opacity:0;filter:blur(3px)}
+  #ui{position:absolute;left:0;right:0;bottom:0;padding:14px 16px 20px;display:flex;gap:10px;align-items:center;
+      background:linear-gradient(transparent,rgba(0,0,0,.85));z-index:5}
+  button,label.btn{font:600 13px/1 system-ui,sans-serif;color:#fff;background:#ffffff1f;border:1px solid #ffffff33;
+      padding:10px 14px;border-radius:999px;cursor:pointer}
+  button:hover,label.btn:hover{background:#ffffff33}
+  #bar{flex:1;height:4px;background:#ffffff26;border-radius:4px;overflow:hidden}
+  #bar i{display:block;height:100%;width:0;background:#ff7a59}
+  #start{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;
+     background:#000c;z-index:9;text-align:center;padding:24px}
+  #start p{font:13px/1.5 system-ui,sans-serif;color:#aab;max-width:28ch}
+  #start button{font-size:16px;padding:14px 26px;background:#ff7a59;border-color:#ff7a59;color:#111}
+  input[type=file]{display:none}
+  #lrcPanel{position:absolute;inset:0;z-index:10;background:#000e;display:none;flex-direction:column;gap:10px;padding:18px}
+  #lrcPanel.show{display:flex}
+  #lrcPanel textarea{flex:1;background:#111;color:#eee;border:1px solid #ffffff33;border-radius:10px;padding:10px;font:13px/1.5 ui-monospace,monospace;resize:none}
+  #lrcPanel p{font:12px/1.4 system-ui,sans-serif;color:#9aa}
+  #lrcPanel .row{display:flex;gap:10px}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="screen"></div><div id="floor"></div>
+  <canvas id="fx"></canvas>
+  <div id="words"></div>
+  <div id="flash"></div>
+  <div id="ui">
+    <button id="play">Pause</button>
+    <div id="bar"><i></i></div>
+    <button id="lrcBtn">Lyrics</button><label class="btn">Add audio<input id="aud" type="file" accept="audio/*"></label>
+  </div>
+  <div id="lrcPanel"><p>Paste lyrics in LRC format, one per line, like <code>[01:48.81]your text</code>. Lines starting with @ are skipped. Timing is relative: the first line appears at 7s.</p>
+    <textarea id="lrcText" placeholder="[mm:ss.xx]line"></textarea>
+    <div class="row"><button id="lrcApply">Apply</button><button id="lrcClose">Cancel</button></div></div>
+  <div id="start"><button id="go">▶ Play</button>
+    <p>Optional: tap “Add audio” afterwards to load your own track and play it in sync.</p></div>
+</div>
+
+<script>
+/* ============================================================
+   LYRICS — replace the placeholder text with your own lines.
+   t   = start second, d = how long the line stays, words get
+   revealed one by one. Optional per-word style keys:
+   c = colour, s = size multiplier, b = bold.
+   ============================================================ */
+const ORANGE="#ff9d4d", PINK="#ff7f7a", YEL="#e8c24a", TEAL="#9fd8d0";
+let LINES = [
+  {t: 7.0, d: 5, pos:[.10,.30], words:[{w:"Tinatali mo"},{w:"ako sa",s:.8},{w:"pag asa"}]},
+  {t:13.0, d: 3, pos:[.20,.38], words:[{w:"goes",c:ORANGE,b:1,s:1.3},{w:"right"},{w:"here",s:.8}]},
+  {t:16.8, d: 3, pos:[.12,.36], words:[{w:"Replace",c:TEAL,b:1},{w:"me",s:.7},{w:"with"}]},
+  {t:20.5, d: 3.6,pos:[.10,.34],words:[{w:"your",s:.8},{w:"own",c:YEL,b:1,s:1.3},{w:"words"}]},
+  {t:24.8, d: 3.6,pos:[.12,.32],words:[{w:"Each"},{w:"word",s:.7},{w:"pops",c:PINK,b:1,s:1.2},{w:"in"}]},
+  {t:29.0, d: 4.5,pos:[.10,.30],words:[{w:"on",s:.7},{w:"its"},{w:"own",c:PINK,b:1,s:1.3},{w:"beat",s:.8}]},
+  {t:34.0, d: 5.5,pos:[.14,.34],words:[{w:"Edit",c:TEAL,b:1,s:1.1},{w:"the"},{w:"LINES",s:.8},{w:"array"}]},
+  {t:40.0, d: 6,  pos:[.08,.34],words:[{w:"and",s:.7},{w:"set",c:TEAL,b:1,s:1.2},{w:"your",s:.8},{w:"timing"}]},
+];
+let TOTAL = 54.5;           // length of the piece in seconds
+const LIGHTNING = [4.5,12.6,19.2,33.6,43.0];   // seconds
+/* ============================================================ */
+
+const stage=document.getElementById('stage'), cv=document.getElementById('fx'), ctx=cv.getContext('2d');
+const wordsEl=document.getElementById('words'), flash=document.getElementById('flash');
+const bar=document.querySelector('#bar i'), playBtn=document.getElementById('play');
+let W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=stage.clientWidth;H=stage.clientHeight;
+  cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',()=>{resize();layoutAll()});resize();
+
+/* ---------- audio / clock ---------- */
+let audio=null, playing=false, t0=0, offset=0;
+function now(){ if(audio) return audio.currentTime; return playing? offset+(performance.now()-t0)/1000 : offset; }
+function play(){ if(playing)return; playing=true; t0=performance.now(); if(audio)audio.play(); playBtn.textContent='Pause'; }
+function pause(){ if(!playing)return; offset=now(); playing=false; if(audio)audio.pause(); playBtn.textContent='Play'; }
+playBtn.onclick=()=>playing?pause():play();
+document.getElementById('go').onclick=()=>{document.getElementById('start').remove();offset=0;play();};
+document.getElementById('aud').onchange=e=>{
+  const f=e.target.files[0]; if(!f)return;
+  if(audio)audio.pause(); audio=new Audio(URL.createObjectURL(f)); audio.currentTime=now();
+  if(playing)audio.play();
+};
+stage.addEventListener('click',e=>{ if(e.target===cv||e.target===stage){ const r=stage.getBoundingClientRect();
+  if(e.clientY<r.bottom-70){ const x=(e.clientX-r.left)/r.width; seek(x*TOTAL);} }});
+function seek(s){ offset=s; t0=performance.now(); if(audio)audio.currentTime=s; resetFX(); }
+
+/* ---------- words ---------- */
+let seed=7; const rnd=()=> (seed=(seed*16807)%2147483647)/2147483647;
+function initLines(){
+  wordsEl.innerHTML='';
+  LINES.forEach(L=>{ L.els=L.words.map(w=>{const e=document.createElement('span');e.className='w';e.textContent=w.w;wordsEl.appendChild(e);return e;});
+    L.pos2=null;L.j=L.words.map(()=>({dy:(rnd()-.5)*.045, rot:(rnd()-.5)*10, dx:(rnd()-.5)*.02}));});
+}
+initLines();
+function layoutAll(){
+  LINES.forEach(L=>{
+    let x=L.pos[0]*W, y=L.pos[1]*H, rowH=0; const maxX=W*.92, base=W*.062;
+    L.els.forEach((e,i)=>{
+      const w=L.words[i], fs=base*(w.s||1);
+      e.style.fontSize=fs+'px'; e.style.color=w.c||'#e9ecf2'; e.style.fontWeight=w.b?700:500;
+      e.style.left='0';e.style.top='0';
+      const bw=e.offsetWidth;
+      if(x+bw>maxX){x=L.pos[0]*W; y+=base*1.5;}
+      L.pos2=L.pos2||[]; L.pos2[i]=[x+L.j[i].dx*W, y+L.j[i].dy*H, L.j[i].rot];
+      x+=bw+base*.35;
+    });
+  });
+}
+document.fonts.ready.then(layoutAll); layoutAll();
+function updateWords(t){
+  LINES.forEach(L=>{
+    const n=L.els.length, span=Math.min(L.d*.55,n*.55);
+    L.els.forEach((e,i)=>{
+      const [x,y,r]=L.pos2[i], ti=L.t+i*span/n, to=L.t+L.d;
+      const on=t>=ti && t<to, gone=t>=to;
+      e.classList.toggle('in',on); e.classList.toggle('out',gone);
+      const p=Math.max(0,Math.min(1,(t-ti)/.45));
+      const rise=on?(1-p)*14:(gone?-18:14);
+      e.style.transform=`translate(${x}px,${y+rise}px) rotate(${r}deg)`;
+    });
+  });
+}
+
+/* ---------- paste your own LRC lyrics ---------- */
+const ACC=[ORANGE,PINK,YEL,TEAL], POS=[[.10,.30],[.20,.38],[.12,.36],[.10,.34],[.12,.32],[.14,.34]];
+function buildFromLRC(txt,startAt=7){
+  const rows=[];
+  txt.split(/\r?\n/).forEach(l=>{const m=l.match(/^\s*\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/);
+    if(m&&m[3].trim()&&!m[3].trim().startsWith('@'))rows.push({ts:+m[1]*60+ +m[2],text:m[3].trim()});});
+  if(!rows.length)return false;
+  const base=rows[0].ts-startAt;
+  LINES=rows.map((r,i)=>{
+    const next=rows[i+1]?rows[i+1].ts:r.ts+6, ws=r.text.split(/\s+/);
+    let big=0;ws.forEach((w,k)=>{if(w.length>ws[big].length)big=k;});
+    return {t:r.ts-base,d:Math.max(1.5,next-r.ts-.4),pos:POS[i%POS.length],
+      words:ws.map((w,k)=>k===big?{w,c:ACC[i%4],b:1,s:1.3}:{w,s:k%3===1?.8:1})};
+  });
+  const last=LINES[LINES.length-1];TOTAL=last.t+last.d+4;
+  initLines();layoutAll();seek(0);return true;
+}
+const lp=document.getElementById('lrcPanel');
+document.getElementById('lrcBtn').onclick=()=>{lp.classList.add('show');pause();};
+document.getElementById('lrcClose').onclick=()=>lp.classList.remove('show');
+document.getElementById('lrcApply').onclick=()=>{
+  if(buildFromLRC(document.getElementById('lrcText').value)){lp.classList.remove('show');play();}
+  else alert('No lines found. Use the format [mm:ss.xx]text');
+};
+
+/* ---------- effects ---------- */
+let drops=[],hearts=[],papers=[],bolt=null,flashA=0,fired=new Set(),clouds=[];
+function resetFX(){fired.clear();bolt=null;flashA=0;}
+for(let i=0;i<170;i++)drops.push({x:Math.random(),y:Math.random(),l:.02+Math.random()*.03,v:.9+Math.random()*.9,a:.25+Math.random()*.5});
+for(let i=0;i<5;i++)clouds.push({x:.1+i*.22,y:.0+Math.random()*.03,r:.12+Math.random()*.08});
+function strike(t){
+  const pts=[];let x=.25+Math.random()*.55,y=0;
+  while(y<.5){pts.push([x,y]);x+=(Math.random()-.5)*.08;y+=.03+Math.random()*.04;}
+  bolt={pts,born:t,branches:[...Array(2)].map(()=>{const k=pts[2+(Math.random()*(pts.length-3)|0)];
+    const b=[k];let bx=k[0],by=k[1];for(let i=0;i<4;i++){bx+=(Math.random()-.3)*.07;by+=.03;b.push([bx,by]);}return b;})};
+  flashA=.75;
+}
+function spawnHeart(broken){hearts.push({x:.05+Math.random()*.9,y:.08+Math.random()*.5,s:10+Math.random()*10,life:0,broken,vy:-.01});}
+function spawnPaper(){papers.push({x:-.05,y:.1+Math.random()*.3,vx:.18+Math.random()*.2,vy:.08+Math.random()*.2,r:Math.random()*6,vr:(Math.random()-.5)*8,s:12+Math.random()*8});}
+function heartPath(c,s){c.beginPath();c.moveTo(0,s*.35);c.bezierCurveTo(-s,-s*.3,-s*.5,-s,0,-s*.4);c.bezierCurveTo(s*.5,-s,s,-s*.3,0,s*.35);c.closePath();}
+let last=0,hAcc=0,pAcc=0;
+function frame(ts){
+  const dt=Math.min(.05,(ts-last)/1000||.016);last=ts;
+  const t=now(); if(playing&&t>TOTAL){seek(0);}
+  ctx.clearRect(0,0,W,H);
+  const rainBoost=t>11&&t<TOTAL-6?1:.6;
+
+  // clouds
+  ctx.fillStyle='rgba(40,70,130,.35)';
+  clouds.forEach((c,i)=>{ctx.beginPath();ctx.ellipse(c.x*W+Math.sin(t*.2+i)*10,c.y*H+8,c.r*W,c.r*W*.45,0,0,7);ctx.fill();});
+
+  // rain
+  ctx.lineWidth=1.2;
+  drops.forEach(d=>{
+    if(playing){d.y+=d.v*dt*1.1;d.x-=d.v*dt*.18;}
+    if(d.y>.7||d.x<0){d.y=-.05;d.x=Math.random()*1.2;}
+    ctx.strokeStyle=`rgba(210,225,255,${d.a*rainBoost})`;
+    ctx.beginPath();ctx.moveTo(d.x*W,d.y*H);ctx.lineTo((d.x-d.l*.16)*W,(d.y-d.l)*H);ctx.stroke();
+  });
+
+  // lightning schedule
+  LIGHTNING.forEach(s=>{if(t>=s&&t<s+.3&&!fired.has(s)){fired.add(s);strike(t);}});
+  if(bolt){const age=t-bolt.born;
+    if(age>.45)bolt=null;else{
+      ctx.save();ctx.globalAlpha=Math.max(0,1-age/.45);ctx.strokeStyle='#d8ebff';ctx.shadowColor='#8cc0ff';ctx.shadowBlur=16;ctx.lineWidth=2.2;
+      [bolt.pts,...bolt.branches].forEach((p,k)=>{ctx.lineWidth=k?1.2:2.4;ctx.beginPath();p.forEach(([x,y],i)=>i?ctx.lineTo(x*W,y*H):ctx.moveTo(x*W,y*H));ctx.stroke();});
+      ctx.restore();}}
+  flashA*=Math.pow(.02,dt); flash.style.opacity=flashA<.01?0:flashA;
+
+  // hearts
+  if(playing&&t>9){hAcc+=dt; if(hAcc>.9){hAcc=0;spawnHeart(Math.random()<.5);}}
+  hearts=hearts.filter(h=>h.life<2.2);
+  hearts.forEach(h=>{ if(playing)h.life+=dt; h.y+=h.vy*dt;
+    const a=Math.sin(Math.min(1,h.life/2.2)*Math.PI);
+    ctx.save();ctx.translate(h.x*W,h.y*H);ctx.globalAlpha=a;ctx.fillStyle='#e8412f';
+    if(!h.broken){heartPath(ctx,h.s);ctx.fill();}
+    else{const g=h.life*4;
+      ctx.save();ctx.rotate(-.25);ctx.translate(-g,0);ctx.beginPath();ctx.rect(-h.s,-h.s,h.s,h.s*2);ctx.clip();heartPath(ctx,h.s);ctx.fill();ctx.restore();
+      ctx.save();ctx.rotate(.25);ctx.translate(g,0);ctx.beginPath();ctx.rect(0,-h.s,h.s,h.s*2);ctx.clip();heartPath(ctx,h.s);ctx.fill();ctx.restore();}
+    ctx.restore();});
+
+  // flying paper sheets (the roofing scraps in the last verse)
+  if(playing&&t>41&&t<47){pAcc+=dt;if(pAcc>.25){pAcc=0;spawnPaper();}}
+  papers=papers.filter(p=>p.x<1.1&&p.y<.7);
+  papers.forEach(p=>{ if(playing){p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=p.vr*dt;}
+    ctx.save();ctx.translate(p.x*W,p.y*H);ctx.rotate(p.r);ctx.scale(1,Math.abs(Math.cos(p.r*1.3))*.6+.4);
+    ctx.fillStyle='#cfd3d8';ctx.fillRect(-p.s,-p.s*.5,p.s*2,p.s);ctx.restore();});
+
+  // fade out at the end
+  const fo=t>TOTAL-2.5?(t-(TOTAL-2.5))/2.5:0;
+  if(fo>0){ctx.fillStyle=`rgba(0,0,0,${fo})`;ctx.fillRect(0,0,W,H);}
+  updateWords(t); bar.style.width=Math.min(100,t/TOTAL*100)+'%';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
