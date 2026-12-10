@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wind and Thread Lyric Video</title>
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,700;1,500;1,700&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#050507;--ink:#e9ecf2}
+  *{box-sizing:border-box;margin:0}
+  html,body{height:100%;background:#000;color:var(--ink);font-family:Lora,Georgia,serif;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center}
+  #stage{position:relative;width:100vw;height:100vh;background:var(--bg);overflow:hidden;
+    container-type:size}
+  /* dim "monitor" glow at the top, like the filmed screen */
+  #screen{position:absolute;left:-2%;right:-2%;top:0;height:46%;
+    background:
+      repeating-linear-gradient(0deg,rgba(120,150,200,.05) 0 2px,transparent 2px 7px),
+      linear-gradient(180deg,#0d1422,#0a0f1a 70%,#05070c);
+    transform:perspective(600px) rotateX(2deg);transform-origin:top;opacity:.9}
+  #floor{position:absolute;left:0;right:0;top:46%;bottom:0;background:linear-gradient(#030304,#000)}
+  canvas{position:absolute;inset:0;width:100%;height:100%}
+  #flash{position:absolute;inset:0;background:#cfe3ff;opacity:0;pointer-events:none;mix-blend-mode:screen}
+  #words{position:absolute;inset:0;pointer-events:none}
+  .w{position:absolute;white-space:nowrap;opacity:0;font-style:italic;font-weight:500;
+     text-shadow:0 2px 10px rgba(0,0,0,.7);transition:opacity .35s,transform .45s cubic-bezier(.2,.9,.3,1.3),filter .5s}
+  .w.in{opacity:1}
+  .w.out{opacity:0;filter:blur(3px)}
+  #ui{position:absolute;left:0;right:0;bottom:0;padding:14px max(16px,calc((100% - 900px)/2)) 20px;display:flex;gap:10px;align-items:center;
+      background:linear-gradient(transparent,rgba(0,0,0,.85));z-index:5}
+  button,label.btn{font:600 13px/1 system-ui,sans-serif;color:#fff;background:#ffffff1f;border:1px solid #ffffff33;
+      padding:10px 14px;border-radius:999px;cursor:pointer}
+  button:hover,label.btn:hover{background:#ffffff33}
+  #bar{flex:1;height:4px;background:#ffffff26;border-radius:4px;overflow:hidden}
+  #bar i{display:block;height:100%;width:0;background:#ff7a59}
+  #start{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;
+     background:#000c;z-index:9;text-align:center;padding:24px}
+  #start p{font:13px/1.5 system-ui,sans-serif;color:#aab;max-width:28ch}
+  #start button{font-size:16px;padding:14px 26px;background:#ff7a59;border-color:#ff7a59;color:#111}
+  input[type=file]{display:none}
+  #lrcPanel{position:absolute;inset:0;z-index:10;background:#000e;display:none;flex-direction:column;gap:10px;padding:18px}
+  #lrcPanel.show{display:flex}
+  #lrcPanel textarea{flex:1;background:#111;color:#eee;border:1px solid #ffffff33;border-radius:10px;padding:10px;font:13px/1.5 ui-monospace,monospace;resize:none}
+  #lrcPanel p{font:12px/1.4 system-ui,sans-serif;color:#9aa}
+  #lrcPanel .row{display:flex;gap:10px}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="screen"></div><div id="floor"></div>
+  <canvas id="fx"></canvas>
+  <div id="words"></div>
+  <div id="flash"></div>
+  <div id="ui">
+    <button id="play">Pause</button>
+    <div id="bar"><i></i></div>
+    <button id="lrcBtn">Lyrics</button><label class="btn">Add audio<input id="aud" type="file" accept="audio/*"></label>
+  </div>
+  <div id="lrcPanel"><p>Paste lyrics in LRC format, one per line, like <code>[01:48.81]your text</code>. Timestamps like [2:21:00] or [02:21.00] both work. No timestamps? Just one line per row and I'll space them out evenly. Lines starting with @ are skipped.</p>
+    <textarea id="lrcText" placeholder="One line per row. Timestamps like [mm:ss.xx] are optional."></textarea>
+    <div class="row"><button id="lrcApply">Apply</button><button id="lrcClose">Cancel</button></div></div>
+  <div id="start"><button id="go">▶ Play</button>
+    <p>Optional: tap “Add audio” afterwards to load your own track and play it in sync.</p></div>
+</div>
+
+<script>
+/* ============================================================
+   LYRICS — replace the placeholder text with your own lines.
+   t   = start second, d = how long the line stays, words get
+   revealed one by one. Optional per-word style keys:
+   c = colour, s = size multiplier, b = bold.
+   ============================================================ */
+const ORANGE="#ff9d4d", PINK="#ff7f7a", YEL="#e8c24a", TEAL="#9fd8d0";
+let LINES = [
+  {t: 7.0, d: 5, pos:[.10,.30], words:[{w:"Your"},{w:"first",s:.8},{w:"line"}]},
+  {t:13.0, d: 3, pos:[.20,.38], words:[{w:"goes",c:ORANGE,b:1,s:1.3},{w:"right"},{w:"here",s:.8}]},
+  {t:16.8, d: 3, pos:[.12,.36], words:[{w:"Replace",c:TEAL,b:1},{w:"me",s:.7},{w:"with"}]},
+  {t:20.5, d: 3.6,pos:[.10,.34],words:[{w:"your",s:.8},{w:"own",c:YEL,b:1,s:1.3},{w:"words"}]},
+  {t:24.8, d: 3.6,pos:[.12,.32],words:[{w:"Each"},{w:"word",s:.7},{w:"pops",c:PINK,b:1,s:1.2},{w:"in"}]},
+  {t:29.0, d: 4.5,pos:[.10,.30],words:[{w:"on",s:.7},{w:"its"},{w:"own",c:PINK,b:1,s:1.3},{w:"beat",s:.8}]},
+  {t:34.0, d: 5.5,pos:[.14,.34],words:[{w:"Edit",c:TEAL,b:1,s:1.1},{w:"the"},{w:"LINES",s:.8},{w:"array"}]},
+  {t:40.0, d: 6,  pos:[.08,.34],words:[{w:"and",s:.7},{w:"set",c:TEAL,b:1,s:1.2},{w:"your",s:.8},{w:"timing"}]},
+];
+let TOTAL = 54.5; const TOTAL0 = 54.5;           // length of the piece in seconds
+const GUSTS = [4.5,12.6,19.2,33.6,43.0];   // seconds: when the wind blows harder
+/* ============================================================ */
+
+const stage=document.getElementById('stage'), cv=document.getElementById('fx'), ctx=cv.getContext('2d');
+const wordsEl=document.getElementById('words'), flash=document.getElementById('flash');
+const bar=document.querySelector('#bar i'), playBtn=document.getElementById('play');
+let W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=stage.clientWidth;H=stage.clientHeight;
+  cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',()=>{resize();layoutAll()});resize();
+
+/* ---------- audio / clock ---------- */
+let audio=null, playing=false, t0=0, offset=0;
+function now(){ if(audio) return audio.currentTime; return playing? offset+(performance.now()-t0)/1000 : offset; }
+function play(){ if(playing)return; playing=true; t0=performance.now(); if(audio)audio.play(); playBtn.textContent='Pause'; }
+function pause(){ if(!playing)return; offset=now(); playing=false; if(audio)audio.pause(); playBtn.textContent='Play'; }
+playBtn.onclick=()=>playing?pause():play();
+document.getElementById('go').onclick=()=>{document.getElementById('start').remove();offset=0;play();};
+document.getElementById('aud').onchange=e=>{
+  const f=e.target.files[0]; if(!f)return;
+  if(audio)audio.pause(); audio=new Audio(URL.createObjectURL(f)); audio.currentTime=now();
+  if(playing)audio.play();
+};
+stage.addEventListener('click',e=>{ if(e.target===cv||e.target===stage){ const r=stage.getBoundingClientRect();
+  if(e.clientY<r.bottom-70){ const x=(e.clientX-r.left)/r.width; seek(x*TOTAL);} }});
+function seek(s){ offset=s; t0=performance.now(); if(audio)audio.currentTime=s; resetFX(); }
+
+/* ---------- words ---------- */
+let seed=7; const rnd=()=> (seed=(seed*16807)%2147483647)/2147483647;
+function initLines(){
+  wordsEl.innerHTML='';
+  LINES.forEach(L=>{ L.els=L.words.map(w=>{const e=document.createElement('span');e.className='w';e.textContent=w.w;wordsEl.appendChild(e);return e;});
+    L.pos2=null;L.j=L.words.map(()=>({dy:(rnd()-.5)*.045, rot:(rnd()-.5)*10, dx:(rnd()-.5)*.02}));});
+}
+initLines();
+function layoutAll(){
+  const cw=Math.min(W,H*.95), ox=(W-cw)/2, base=Math.min(cw*.062,H*.05);
+  LINES.forEach(L=>{
+    let x=ox+L.pos[0]*cw, y=L.pos[1]*H; const maxX=ox+cw*.94;
+    L.pos2=[];
+    L.els.forEach((e,i)=>{
+      const w=L.words[i], fs=base*(w.s||1);
+      e.style.fontSize=fs+'px'; e.style.color=w.c||'#e9ecf2'; e.style.fontWeight=w.b?700:500;
+      e.style.left='0';e.style.top='0';
+      const bw=e.offsetWidth;
+      if(x+bw>maxX){x=ox+L.pos[0]*cw; y+=base*1.5;}
+      L.pos2[i]=[x+L.j[i].dx*cw, y+L.j[i].dy*H, L.j[i].rot];
+      x+=bw+base*.35;
+    });
+  });
+}
+document.fonts.ready.then(layoutAll); layoutAll();
+function updateWords(t){
+  LINES.forEach(L=>{
+    const n=L.els.length, span=Math.min(L.d*.55,n*.55);
+    L.els.forEach((e,i)=>{
+      const [x,y,r]=L.pos2[i], ti=L.t+i*span/n, to=L.t+L.d;
+      const on=t>=ti && t<to, gone=t>=to;
+      e.classList.toggle('in',on); e.classList.toggle('out',gone);
+      const p=Math.max(0,Math.min(1,(t-ti)/.45));
+      const rise=on?(1-p)*14:(gone?-18:14);
+      e.style.transform=`translate(${x}px,${y+rise}px) rotate(${r}deg)`;
+    });
+  });
+}
+
+/* ---------- paste your own LRC lyrics ---------- */
+const ACC=[ORANGE,PINK,YEL,TEAL], POS=[[.10,.30],[.20,.38],[.12,.36],[.10,.34],[.12,.32],[.14,.34]];
+function buildFromLRC(txt,startAt=7){
+  const rows=[];
+  txt.split(/\r?\n/).forEach(l=>{
+    l=l.trim(); if(!l)return;
+    const m=l.match(/^[\[\(]?(\d+):(\d+)(?:[:.](\d+))?[\]\)\}]\s*(.*)$/);
+    if(m){ const tx=m[4].trim(); if(tx&&!tx.startsWith('@'))rows.push({ts:+m[1]*60+ +m[2]+(m[3]?+('0.'+m[3]):0),text:tx}); }
+    else if(!l.startsWith('@')) rows.push({ts:null,text:l});          // plain line, no timestamp
+  });
+  if(!rows.length)return false;
+  if(rows.every(r=>r.ts!==null)){ const base=rows[0].ts-startAt; rows.forEach(r=>r.ts-=base); }
+  else{ // no timestamps: spread the lines evenly from 7s to just before the fade-out
+    const span=Math.max(rows.length*2.5,(TOTAL0-startAt-5));
+    rows.forEach((r,i)=>r.ts=startAt+i*span/rows.length);
+  }
+  LINES=rows.map((r,i)=>{
+    const next=rows[i+1]?rows[i+1].ts:r.ts+6, ws=r.text.split(/\s+/);
+    let big=0;ws.forEach((w,k)=>{if(w.length>ws[big].length)big=k;});
+    return {t:r.ts,d:Math.max(1.5,next-r.ts-.4),pos:POS[i%POS.length],
+      words:ws.map((w,k)=>k===big?{w,c:ACC[i%4],b:1,s:1.3}:{w,s:k%3===1?.8:1})};
+  });
+  const last=LINES[LINES.length-1];TOTAL=Math.max(TOTAL0,last.t+last.d+4);
+  initLines();layoutAll();seek(0);return true;
+}
+const lp=document.getElementById('lrcPanel');
+document.getElementById('lrcBtn').onclick=()=>{lp.classList.add('show');pause();};
+document.getElementById('lrcClose').onclick=()=>lp.classList.remove('show');
+document.getElementById('lrcApply').onclick=()=>{
+  if(buildFromLRC(document.getElementById('lrcText').value)){lp.classList.remove('show');play();}
+  else alert('No lines found. Use the format [mm:ss.xx]text');
+};
+
+/* ---------- effects: wind + needle & thread ---------- */
+let streaks=[],leaves=[],wisps=[],needles=[],stitches=[],nAcc=1.5;
+const THREADS=['#ff6f7a','#f4e3c1','#ffb347','#9fd8d0'];
+function resetFX(){needles.length=0;stitches.length=0;nAcc=.5;}
+function mkStreak(init){return {x:init?Math.random():-.3,y:Math.random()*.75,len:.12+Math.random()*.22,v:.35+Math.random()*.6,a:.12+Math.random()*.3,amp:.006+Math.random()*.016,f:6+Math.random()*8,ph:Math.random()*6};}
+function mkLeaf(init){return {x:init?Math.random():-.05,y:.05+Math.random()*.7,v:.12+Math.random()*.25,s:3+Math.random()*3.5,ph:Math.random()*6,r:Math.random()*6,c:Math.random()<.5?'#8fae6b':'#d9a05b'};}
+for(let i=0;i<46;i++)streaks.push(mkStreak(true));
+for(let i=0;i<20;i++)leaves.push(mkLeaf(true));
+for(let i=0;i<5;i++)wisps.push({x:Math.random(),y:.03+Math.random()*.14,r:.14+Math.random()*.1,v:.008+Math.random()*.015});
+function gust(t){let g=.55+.15*Math.sin(t*.9);GUSTS.forEach(s=>{const d=t-s;if(d>0&&d<2.2)g+=1.1*Math.sin(d/2.2*Math.PI);});return g;}
+function spawnNeedle(){
+  const y0=.14+Math.random()*.5;
+  needles.push({x:-.06,y0,amp:.035+Math.random()*.05,f:5+Math.random()*5,ph:Math.random()*6,v:.15+Math.random()*.06,
+    trail:[],nextStitch:0,col:THREADS[(Math.random()*THREADS.length)|0]});
+}
+const needleY=n=>n.y0+n.amp*Math.sin(n.x*n.f*Math.PI*2+n.ph);
+let last=0;
+function frame(ts){
+  const dt=Math.min(.05,(ts-last)/1000||.016);last=ts;
+  const t=now(); if(playing&&t>TOTAL){seek(0);}
+  ctx.clearRect(0,0,W,H);
+  const G=gust(t), run=playing?dt:0;
+
+  // soft drifting cloud wisps
+  ctx.fillStyle='rgba(150,170,200,.07)';
+  wisps.forEach(w=>{w.x+=w.v*run*G; if(w.x>1.25)w.x=-.25;
+    ctx.beginPath();ctx.ellipse(w.x*W,w.y*H+8,w.r*W,w.r*W*.3,0,0,7);ctx.fill();});
+
+  // wind streaks
+  ctx.lineWidth=1.3;ctx.lineCap='round';
+  streaks.forEach(d=>{
+    d.x+=d.v*run*G*.9; if(d.x>1.1)Object.assign(d,mkStreak(false));
+    ctx.strokeStyle=`rgba(215,228,255,${Math.min(.7,d.a*(.6+G*.5))})`;
+    ctx.beginPath();
+    for(let i=0;i<=30;i++){const u=i/30,px=(d.x+d.len*u)*W,py=(d.y+d.amp*Math.sin(d.f*u+d.ph+t*2.2))*H;
+      i?ctx.lineTo(px,py):ctx.moveTo(px,py);}
+    ctx.stroke();
+  });
+
+  // blowing leaves
+  leaves.forEach(l=>{
+    l.x+=l.v*run*G*1.3; l.r+=run*(2+G*2); if(l.x>1.08)Object.assign(l,mkLeaf(false));
+    const y=l.y+Math.sin(t*1.7+l.ph)*.02;
+    ctx.save();ctx.translate(l.x*W,y*H);ctx.rotate(l.r);ctx.scale(1,Math.abs(Math.cos(l.r*.7))*.7+.3);
+    ctx.fillStyle=l.c;ctx.globalAlpha=.55;ctx.beginPath();ctx.ellipse(0,0,l.s*1.6,l.s,0,0,7);ctx.fill();ctx.restore();
+  });
+
+  // little stitches left behind where the needles pass
+  stitches=stitches.filter(st=>st.age<5);
+  stitches.forEach(st=>{ if(playing)st.age+=dt;
+    const c=Math.cos(st.ang+Math.PI/2)*7, sn=Math.sin(st.ang+Math.PI/2)*7;
+    ctx.strokeStyle=st.col;ctx.globalAlpha=Math.max(0,1-st.age/5)*.85;ctx.lineWidth=2;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(st.x*W-c,st.y*H-sn);ctx.lineTo(st.x*W+c,st.y*H+sn);ctx.stroke();ctx.globalAlpha=1;});
+
+  // needles stitching with a thread trailing behind in the wind
+  if(playing){nAcc-=dt;if(nAcc<=0&&needles.length<4){spawnNeedle();nAcc=1.8+Math.random()*1.2;}}
+  const NL=Math.min(W,H*.5625)*.12;                  // needle length in px
+  needles=needles.filter(n=>n.x<1.15);
+  needles.forEach(n=>{
+    if(playing)n.x+=n.v*dt*(.7+G*.5);
+    const y=needleY(n), y2=needleY({...n,x:n.x+.004});
+    const ang=Math.atan2((y2-y)*H,.004*W), px=n.x*W, py=y*H;
+    if(playing&&n.x>=n.nextStitch){n.nextStitch=n.x+.032;stitches.push({x:n.x,y,ang,col:n.col,age:0});}
+    const ex=px-Math.cos(ang)*NL, ey=py-Math.sin(ang)*NL;   // eye (tail) position
+    if(playing){n.trail.push([ex/W,ey/H+Math.sin(t*6+n.x*20)*.0015]);if(n.trail.length>110)n.trail.shift();}
+    // thread
+    ctx.strokeStyle=n.col;ctx.lineWidth=1.8;ctx.lineJoin='round';
+    ctx.beginPath();
+    n.trail.forEach(([tx,ty],i)=>{const sway=(1-i/n.trail.length)*Math.sin(t*3+i*.25)*3; i?ctx.lineTo(tx*W,ty*H+sway):ctx.moveTo(tx*W,ty*H+sway);});
+    ctx.lineTo(ex,ey);ctx.globalAlpha=.9;ctx.stroke();ctx.globalAlpha=1;
+    // needle body
+    ctx.save();ctx.translate(px,py);ctx.rotate(ang);
+    const gr=ctx.createLinearGradient(0,-3,0,3);gr.addColorStop(0,'#f4f7ff');gr.addColorStop(1,'#8d97ad');
+    ctx.fillStyle=gr;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-NL*.18,-2.4);ctx.lineTo(-NL,-1.8);ctx.lineTo(-NL,1.8);ctx.lineTo(-NL*.18,2.4);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#14141c';ctx.beginPath();ctx.ellipse(-NL*.86,0,NL*.1,1,0,0,7);ctx.fill();   // eye of the needle
+    ctx.restore();
+  });
+
+  // fade out at the end
+  const fo=t>TOTAL-2.5?(t-(TOTAL-2.5))/2.5:0;
+  if(fo>0){ctx.fillStyle=`rgba(0,0,0,${fo})`;ctx.fillRect(0,0,W,H);}
+  updateWords(t); bar.style.width=Math.min(100,t/TOTAL*100)+'%';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
